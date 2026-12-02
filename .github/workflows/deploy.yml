@@ -1,0 +1,79 @@
+# Build the Animator from source and deploy it to GitHub Pages.
+#
+# `gleam dev publish` (dev/animator_dev_ffi.mjs) bundles the compiled app into
+# public/app.mjs and copies index.html and animator.css next to it. That folder is
+# uploaded and served as-is, so Pages runs no Jekyll build and the committed
+# build/ folder (with its machine-specific symlink) is never used.
+#
+# In the repository's Settings → Pages, set Source to "GitHub Actions".
+
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Exactly what deploying to Pages needs: read the code, write to Pages, and an
+# OIDC token that proves the deployment comes from this workflow.
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deployment at a time; a newer push doesn't cancel one already running.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # The app compiles to JavaScript only, so Erlang/OTP isn't needed.
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: false
+          gleam-version: "1.19.2"
+
+      # Runs the compiled app's dev tool and esbuild (via npx).
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      # Start from a clean build so nothing committed under build/ is reused.
+      - name: Build
+        run: |
+          rm -rf build
+          gleam build
+
+      - name: Bundle into public/
+        run: gleam dev publish
+
+      - name: Check the bundle
+        run: |
+          test -s public/index.html
+          test -s public/animator.css
+          test -s public/app.mjs
+          grep -q './app.mjs' public/index.html
+          for id in drawing-select speed-slider shape-slider animation-canvas game-canvas; do
+            grep -q "$id" public/app.mjs || { echo "public/app.mjs is missing $id"; exit 1; }
+          done
+
+      - uses: actions/configure-pages@v6
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: public
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

@@ -1,0 +1,6 @@
+# Gleam's compiled output. It holds a symlink to an absolute path on the machine
+# that built it, which breaks GitHub Pages; the deploy workflow rebuilds it.
+build/
+
+# The bundle `gleam dev publish` writes; the deploy workflow regenerates it.
+public/
